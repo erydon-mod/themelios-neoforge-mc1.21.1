@@ -9,6 +9,8 @@ run-dev/
 *.zip
 crash-reports/
 logs/
+/config/fml.toml
+/config/neoforge-common.toml
 tmp/
 hs_err_pid*
 __pycache__/

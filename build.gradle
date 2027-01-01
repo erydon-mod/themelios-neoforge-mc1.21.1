@@ -77,6 +77,14 @@ tasks.withType(Test).configureEach {
     maxHeapSize = '3g'
 }
 
+// ModDev sets the JUnit working directory after evaluation. Source fixtures
+// resolve gradle.properties and src/main/resources from the project root.
+afterEvaluate {
+    tasks.named('test', Test) {
+        workingDir = projectDir
+    }
+}
+
 tasks.named('processResources') {
     inputs.property('modVersion', project.version.toString())
     filesMatching('META-INF/neoforge.mods.toml') {
