@@ -1,0 +1,44 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="LicenseRef-Oliver-Restricted-1.0"
+
+[[mods]]
+modId="themelios"
+version="${version}"
+displayName="ERYDON Themelios"
+authors="Oliver"
+description="Basic building shapes for ERYDON."
+logoFile="assets/themelios/icon.png"
+displayURL="https://erydon.co.uk/"
+
+[modproperties.themelios]
+"erydon:texture_alias_resolver" = 1
+"erydon:rei_tag_loading" = ["16.0.799"]
+"erydon:family_compatibility_generation" = 3
+
+[[mixins]]
+config="themelios.mixins.json"
+
+[[mixins]]
+config="themelios-texture-alias.mixins.json"
+
+[[dependencies.themelios]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.269,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.themelios]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.themelios]]
+modId="fabric_api"
+type="required"
+versionRange="[0.116.15,)"
+ordering="AFTER"
+side="BOTH"

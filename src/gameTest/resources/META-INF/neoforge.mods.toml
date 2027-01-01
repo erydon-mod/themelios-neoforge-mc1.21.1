@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="LicenseRef-Oliver-Restricted-1.0"
+
+[[mods]]
+modId="themelios_gametest"
+version="1.0.0"
+displayName="Themelios loot and stone join tests"
+
+[[dependencies.themelios_gametest]]
+modId="themelios"
+type="required"
+versionRange="[1.7.4,)"
+ordering="AFTER"
+side="BOTH"

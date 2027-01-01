@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "project": "ERYDON Themelios 1.21.1",
+  "assets": [
+    {
+      "path": "docs/branding/themelios-logo.gif",
+      "role": "readme_logo",
+      "sha256": "fe20938752b7634624804125000799ee253867441c8e99ab1c758a08f9beb74e",
+      "bytes": 2822675,
+      "size": [
+        480,
+        166
+      ],
+      "frames": 142,
+      "readme": "README.md"
+    },
+    {
+      "path": "src/main/resources/assets/themelios/icon.png",
+      "role": "static_icon",
+      "sha256": "b3c8e548e6f1c57e2912d753c97874e7008e4e01d0ef51b8ec344868737b470b",
+      "bytes": 138862,
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "path": "src/main/resources/assets/themelios/textures/item/emblem.png",
+      "role": "creative_emblem",
+      "sha256": "f13b4ba31aeec74607f8fe471bf73035c1820717732a6659cd08454878298428",
+      "bytes": 235983,
+      "size": [
+        64,
+        2432
+      ],
+      "frames": 38,
+      "frame_size": [
+        64,
+        64
+      ]
+    },
+    {
+      "path": "src/main/resources/assets/themelios/textures/gui/themelios-logo-gui.png",
+      "role": "gui_logo",
+      "sha256": "e11c14737079623ea518f66ed54b9ed9584659b942c219a935378faf4e22d0cf",
+      "bytes": 4101422,
+      "size": [
+        2048,
+        1602
+      ],
+      "frames": 142,
+      "frame_size": [
+        256,
+        89
+      ]
+    }
+  ],
+  "runtime_roots": [
+    "src/main/resources/assets"
+  ],
+  "references": [
+    {
+      "path": "src/main/resources/META-INF/neoforge.mods.toml",
+      "pattern": "logoFile\\s*=\\s*\"assets/themelios/icon\\.png\""
+    },
+    {
+      "path": "src/main/resources/assets/themelios/models/item/emblem.json",
+      "pointer": [
+        "textures",
+        "layer0"
+      ],
+      "equals": "themelios:item/emblem"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/ModItemGroups.java",
+      "pattern": "ModItems\\.EMBLEM"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/client/config/PortoriumLogo.java",
+      "pattern": "textures/gui/themelios-logo-gui\\.png"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/client/config/PortoriumLogo.java",
+      "pattern": "FRAME_WIDTH\\s*=\\s*256\\b"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/client/config/PortoriumLogo.java",
+      "pattern": "FRAME_HEIGHT\\s*=\\s*89\\b"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/client/config/PortoriumLogo.java",
+      "pattern": "COLUMNS\\s*=\\s*8\\b"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/client/config/PortoriumLogo.java",
+      "pattern": "FRAME_COUNT\\s*=\\s*142\\b"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/client/config/PortoriumLogo.java",
+      "pattern": "/\\s*50L\\b"
+    },
+    {
+      "path": "src/main/java/com/oliver/erydonthemelios/client/config/ThemeliosConfigUi.java",
+      "pattern": "PortoriumLogo\\.draw\\("
+    }
+  ],
+  "forbidden": [
+    "src/main/resources/assets/themelios/logo.png"
+  ]
+}

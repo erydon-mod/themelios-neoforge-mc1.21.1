@@ -1,0 +1,120 @@
+package com.oliver.erydonthemelios.client.texturealias;
+
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.repository.PackCompatibility;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackSource;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Real profile mixins: marker decisions and descriptions agree, without recursive/full pack loading. */
+public final class CollectionPackProfileLaunchChecks {
+    private static final String VALID = "{\"schema\":1,\"family_asset_generation\":2,"
+            + "\"family_compatibility_generation\":3,\"release\":\"1.5.17\",\"resolution\":64}";
+    private CollectionPackProfileLaunchChecks() { }
+
+    public static void run() {
+        verify("file/ERYDON-Collection-64x-compat3-v2.0.0.zip", null,
+                CollectionResourcePackCompatibility.Reason.MISSING_MARKER);
+        verify("file/ERYDON-Collection-64x-compat1-v1.0.0.zip", VALID,
+                CollectionResourcePackCompatibility.Reason.COMPATIBLE);
+        verify("file/renamed.zip", VALID, CollectionResourcePackCompatibility.Reason.COMPATIBLE);
+        verify("file/ERYDON-Collection-64x-compat3-v2.0.0.zip",
+                VALID.replace("\"family_asset_generation\":2", "\"family_asset_generation\":3"),
+                CollectionResourcePackCompatibility.Reason.WRONG_ASSET_GENERATION);
+        verify("file/my-erydon-block-fix.zip", null, CollectionResourcePackCompatibility.Reason.NOT_COLLECTION);
+        verify("file/ERYDON-Stone-Fix-32x-v1.0.0.zip", null, CollectionResourcePackCompatibility.Reason.NOT_COLLECTION);
+        refreshOnAssetReload();
+        System.out.println("ERYDON_COLLECTION_PROFILE_OK cachedRawReads=1 decisions=6 descriptions=consistent thirdParty=untouched reloadCache=refreshed");
+    }
+
+    private static void verify(String id, String marker, CollectionResourcePackCompatibility.Reason expected) {
+        AtomicInteger opens = new AtomicInteger();
+        AtomicReference<TextureAliasTestSupport.FakePack> inspected = new AtomicReference<>();
+        Pack profile = profile(id, () -> {
+            opens.incrementAndGet();
+            var raw = new TextureAliasTestSupport.FakePack(id);
+            if (marker != null) raw.put(CollectionResourcePackCompatibility.COLLECTION_MARKER_ID, marker);
+            raw.put(TextureAliasTestSupport.ALIAS, "must-not-load-textures");
+            inspected.compareAndSet(null, raw);
+            return raw;
+        });
+        require((Object) profile instanceof CollectionPackProfile, "Collection profile mixin was not applied");
+        var diagnostic = (CollectionPackProfile) (Object) profile;
+        var first = diagnostic.erydon$collectionStatus();
+        require(first.reason() == expected, "Raw marker classification disagreed: " + id);
+        for (int repeat = 0; repeat < 4; repeat++) {
+            require(diagnostic.erydon$collectionStatus() == first, "Profile rebuilt its immutable report");
+            require(profile.getCompatibility() == (first.rejected() ? PackCompatibility.TOO_OLD
+                    : PackCompatibility.COMPATIBLE), "UI compatibility disagreed with marker: " + id);
+            Component description = profile.getDescription();
+            require(hasReason(description, expected.translationKey()) == first.rejected(),
+                    "Pack description omitted/duplicated marker rejection: " + id);
+        }
+        require(opens.get() == 1, "Repeated UI queries reopened the pack: " + id);
+        require(inspected.get().supplierReads(TextureAliasTestSupport.ALIAS) == 0,
+                "UI diagnostics eagerly read a texture");
+        require(inspected.get().closeCount() == 1, "Raw marker inspection leaked its pack handle");
+        try (PackResources loaded = profile.open()) {
+            require(loaded.getNamespaces(PackType.CLIENT_RESOURCES).isEmpty() == first.rejected(),
+                    "Asset gate disagreed with cached UI decision: " + id);
+        }
+    }
+
+    private static void refreshOnAssetReload() {
+        String id = "file/ERYDON-Collection-64x-compat3-v2.0.0.zip";
+        AtomicInteger opens = new AtomicInteger();
+        AtomicReference<String> marker = new AtomicReference<>(VALID);
+        var profile = profile(id, () -> {
+            opens.incrementAndGet();
+            var raw = new TextureAliasTestSupport.FakePack(id);
+            raw.put(CollectionResourcePackCompatibility.COLLECTION_MARKER_ID, marker.get());
+            return raw;
+        });
+        var diagnostic = (CollectionPackProfile) (Object) profile;
+        require(diagnostic.erydon$collectionStatus().compatible(), "Initial marker was not compatible");
+        marker.set(VALID.replace("\"family_compatibility_generation\":3", "\"family_compatibility_generation\":2"));
+        try (PackResources loaded = profile.open()) {
+            require(loaded.getNamespaces(PackType.CLIENT_RESOURCES).isEmpty(), "Reload accepted changed incompatible assets");
+        }
+        require(diagnostic.erydon$collectionStatus().reason() == CollectionResourcePackCompatibility.Reason.WRONG_FAMILY_GENERATION,
+                "Profile retained stale compatible status after asset reload");
+        require(profile.getCompatibility() == PackCompatibility.TOO_OLD
+                        && hasReason(profile.getDescription(), CollectionResourcePackCompatibility.Reason.WRONG_FAMILY_GENERATION.translationKey()),
+                "Reload status and pack list disagreed");
+        marker.set(VALID);
+        try (PackResources loaded = profile.open()) {
+            require(!loaded.getNamespaces(PackType.CLIENT_RESOURCES).isEmpty(), "Reload rejected restored compatible assets");
+        }
+        require(diagnostic.erydon$collectionStatus().compatible()
+                        && profile.getCompatibility() == PackCompatibility.COMPATIBLE,
+                "Profile retained stale rejection after asset reload");
+        require(opens.get() == 3, "Asset reload diagnostics opened an extra raw pack");
+    }
+
+    private static boolean hasReason(Component text, String key) {
+        if (text.getContents() instanceof TranslatableContents translated && translated.getKey().equals(key)) return true;
+        for (Component child : text.getSiblings()) if (hasReason(child, key)) return true;
+        return false;
+    }
+
+    private static Pack profile(String id, java.util.function.Supplier<PackResources> factory) {
+        var info = new net.minecraft.server.packs.PackLocationInfo(id, Component.literal(id), PackSource.DEFAULT,
+                java.util.Optional.empty());
+        Pack.ResourcesSupplier opener = new Pack.ResourcesSupplier() {
+            @Override public PackResources openPrimary(net.minecraft.server.packs.PackLocationInfo ignored) { return factory.get(); }
+            @Override public PackResources openFull(net.minecraft.server.packs.PackLocationInfo ignored,
+                                                          Pack.Metadata metadata) { return factory.get(); }
+        };
+        return new Pack(info, opener, new Pack.Metadata(Component.literal("Fixture description"),
+                PackCompatibility.COMPATIBLE, FeatureFlagSet.of(), java.util.List.of()),
+                new net.minecraft.server.packs.PackSelectionConfig(false, Pack.Position.TOP, false));
+    }
+
+    private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
+}

@@ -1,0 +1,17 @@
+// These checks are source-only. Only the dedicated GameTest run loads the test mod.
+tasks.register('verifyLootTables', Exec) {
+    group = 'verification'
+    description = 'Checks all canonical, version-correct block loot resources without packaging.'
+    commandLine 'python', '-B', 'tools/generate_loot_tables.py', '--check'
+}
+tasks.register('testLootTables', Exec) {
+    group = 'verification'
+    description = 'Checks survival loot quantities, canonical aliases and resource-directory contracts.'
+    commandLine 'python', '-B', '-m', 'unittest', 'tools/test_loot_tables.py', '-v'
+}
+tasks.named('check') {
+    dependsOn tasks.named('verifyLootTables'), tasks.named('testLootTables'), tasks.named('gameTestClasses')
+}
+tasks.named('runGameTest') {
+    dependsOn tasks.named('verifyLootTables')
+}

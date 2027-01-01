@@ -1,0 +1,355 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.moddev' version '2.0.152'
+}
+
+group = maven_group
+version = mod_version
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    gameTest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+neoForge {
+    version = neo_version
+    addModdingDependenciesTo sourceSets.gameTest
+    mods {
+        themelios { sourceSet sourceSets.main }
+        themelios_gametest { sourceSet sourceSets.gameTest }
+    }
+    unitTest {
+        enable()
+        testedMod = mods.themelios
+        loadedMods = [mods.themelios]
+    }
+    runs {
+        client { client(); loadedMods = [mods.themelios] }
+        server { server(); programArgument 'nogui'; loadedMods = [mods.themelios] }
+        gameTest {
+            type = 'gameTestServer'
+            gameDirectory = layout.buildDirectory.dir('gametest')
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.themelios, mods.themelios_gametest]
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'themelios_gametest'
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://maven.su5ed.dev/releases/'
+        content { includeGroupByRegex 'org[.]sinytra([.].*)?' }
+    }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+
+}
+
+dependencies {
+    // NeoForge implementations of the renderer, model loading and shared event APIs.
+    implementation "org.sinytra.forgified-fabric-api:forgified-fabric-api:${ffapi_version}"
+    compileOnly("org.sinytra:forgified-fabric-loader:${ffloader_version}:full") { transitive = false }
+    compileOnly 'org.jetbrains:annotations:26.0.2'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+    compileOnly('maven.modrinth:emi:ouSj7NfF') { transitive = false } // EMI 1.1.22
+    compileOnly('maven.modrinth:jei:TxS03dKM') { transitive = false } // JEI 19.21.0.247
+    compileOnly('maven.modrinth:rei:b8gfS9Je') { transitive = false } // REI 16.0.799
+    compileOnly('maven.modrinth:architectury-api:xGfBrBzj') { transitive = false } // Architectury API 13.0.12
+    compileOnly('maven.modrinth:cloth-config:hKRoaPL6') { transitive = false } // Cloth Config 15.0.166
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    maxHeapSize = '3g'
+}
+
+tasks.named('processResources') {
+    inputs.property('modVersion', project.version.toString())
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand(version: project.version)
+    }
+}
+
+
+interface ThemeliosResourceOperations {
+    @javax.inject.Inject ExecOperations getExec()
+}
+def resourceExec = objects.newInstance(ThemeliosResourceOperations).exec
+
+tasks.register('verifyCatalogueTags', Exec) {
+    group = 'verification'
+    description = 'Checks complete catalogue tags, item-browser parity and version-correct tag paths.'
+    commandLine 'python', '-B', 'tools/sync_catalogue_tags.py', '--check'
+}
+
+tasks.register('testCatalogueTags', Exec) {
+    group = 'verification'
+    description = 'Checks catalogue classification, shared materials and tag safety.'
+    commandLine 'python', '-B', '-m', 'unittest', 'tools/test_catalogue_tags.py'
+}
+
+tasks.register('verifyInventoryIcons', Exec) {
+    group = 'verification'
+    description = 'Checks every item preview against its own native CTM artwork, preserving composed inlays.'
+    commandLine 'python', '-B', 'tools/audit_inventory_icons.py'
+}
+
+tasks.register('auditStoneMeshes', Exec) {
+    group = 'verification'
+    description = 'Traces placed and inventory geometry to the reviewed stone shells without editing source files.'
+    commandLine 'python', '-B', 'tools/audit_stone_meshes.py'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('auditStoneMeshes')
+    dependsOn tasks.named('verifyCatalogueTags'), tasks.named('testCatalogueTags'), tasks.named('verifyInventoryIcons')
+}
+
+def familyCompatibilityGeneration = providers
+        .gradleProperty('family_compatibility_generation')
+        .map { it.toInteger() }
+        .get()
+if (familyCompatibilityGeneration < 1) {
+    throw new GradleException('family_compatibility_generation must be positive')
+}
+base { archivesName = "${archives_base_name}-compat${familyCompatibilityGeneration}" }
+
+// Resource staging and the optional JAR comparison must validate the same catalogue.
+ext.nativeTextureAliasCount = 13_228
+ext.nativeTextureBlobCount = 117
+def textureDedupeEnabled = providers.gradleProperty('textureDedupe')
+        .map { it.toBoolean() }
+        .getOrElse(true)
+def textureDedupePython = providers.gradleProperty('textureDedupePython')
+        .getOrElse('python')
+def textureDedupeTool = file('tools/texture_dedupe.py')
+def textureDedupeTests = file('tools/test_texture_dedupe.py')
+def textureDedupeConfig = file('config/texture-dedupe-source.json')
+def textureDedupeSourceId = 'themelios-native-mc1.21.1'
+def textureDedupeReportDir = layout.buildDirectory.dir('reports/texture-dedupe')
+def textureDedupeInventoryJson = textureDedupeReportDir.map {
+    it.file('inventory.json')
+}
+def textureDedupeInventoryCsv = textureDedupeReportDir.map {
+    it.file('inventory.csv')
+}
+def textureDedupePlan = textureDedupeReportDir.map {
+    it.file('native-plan.json')
+}
+def idMigrationTool = file('tools/id_migration.py')
+def idMigrationManifest = file('src/main/resources/data/themelios/id_migration.tsv')
+def idMigrationReport = layout.buildDirectory.file('reports/id-migration/source-audit.json')
+
+tasks.register('textureDedupeInventory', Exec) {
+    group = 'texture deduplication'
+    description = 'Inventories canonical native PNG resources without modifying the source tree.'
+    onlyIf { textureDedupeEnabled }
+    inputs.files(textureDedupeTool, textureDedupeConfig)
+    inputs.files(fileTree('src/main/resources') {
+        include '**/*.json'
+        include '**/*.png'
+        include '**/*.png.mcmeta'
+        include '**/*.properties'
+        include '**/*.mtl'
+        include '**/*.obj'
+        include '**/*.txt'
+    })
+    outputs.files(textureDedupeInventoryJson, textureDedupeInventoryCsv)
+    doFirst {
+        textureDedupeReportDir.get().asFile.mkdirs()
+        commandLine textureDedupePython,
+                textureDedupeTool,
+                'inventory',
+                '--config', textureDedupeConfig,
+                '--json-out', textureDedupeInventoryJson.get().asFile,
+                '--csv-out', textureDedupeInventoryCsv.get().asFile
+    }
+}
+
+tasks.register('textureDedupePlan', Exec) {
+    group = 'texture deduplication'
+    description = 'Generates the exact-byte, source-scoped native texture alias plan.'
+    onlyIf { textureDedupeEnabled }
+    dependsOn tasks.named('textureDedupeInventory')
+    inputs.files(textureDedupeTool, textureDedupeConfig)
+    inputs.file(textureDedupeInventoryJson)
+    outputs.file(textureDedupePlan)
+    doFirst {
+        textureDedupeReportDir.get().asFile.mkdirs()
+        commandLine textureDedupePython,
+                textureDedupeTool,
+                'plan',
+                '--config', textureDedupeConfig,
+                '--inventory', textureDedupeInventoryJson.get().asFile,
+                '--source', textureDedupeSourceId,
+                '--output', textureDedupePlan.get().asFile
+    }
+}
+
+tasks.register('testTextureDedupeTool', Exec) {
+    group = 'verification'
+    description = 'Runs deterministic tests for the vendored texture deduplication tool.'
+    inputs.files(textureDedupeTool, textureDedupeTests)
+    commandLine textureDedupePython,
+            '-m', 'unittest', 'tools/test_texture_dedupe.py', '-v'
+}
+
+tasks.register('auditThemeliosIdMigration', Exec) {
+    group = 'verification'
+    description = 'Checks the approved Themelios ID map, canonical resources, translations, CTM stability, and held cylinders.'
+    inputs.files(idMigrationTool, idMigrationManifest)
+    inputs.files(fileTree('src/main/resources/assets/themelios/blockstates') { include '*.json' })
+    inputs.files(fileTree('src/main/resources/assets/themelios/models/item') { include '*.json' })
+    inputs.files(fileTree('src/main/resources/assets/themelios/lang') { include '*.json' })
+    inputs.files(fileTree('src/main/resources/data') { include '**/*.json' })
+    inputs.files(fileTree('src/main/resources') { include '**/*.properties' })
+    outputs.file(idMigrationReport)
+    doFirst {
+        idMigrationReport.get().asFile.parentFile.mkdirs()
+        commandLine textureDedupePython,
+                idMigrationTool,
+                'audit',
+                '--manifest', idMigrationManifest,
+                '--repo', projectDir,
+                '--report', idMigrationReport.get().asFile
+    }
+}
+
+// The collection profile probe now runs with NeoForge's transformed JUnit classpath.
+tasks.register('verifyCollectionPackProfiles') {
+    group = 'verification'
+    dependsOn tasks.named('test')
+}
+
+tasks.register('verifyClientSettingsStyle', Exec) {
+    group = 'verification'
+    description = 'Checks standalone settings artwork, font fallbacks and the packaged font licence.'
+    workingDir projectDir
+    inputs.files('tools/tests/test_client_settings_style.py', 'config/client-settings-style-assets.json',
+            'THIRD_PARTY_NOTICES.md', 'gradle.properties')
+    inputs.files(fileTree('src/main/resources/assets/themelios/textures/gui'),
+            fileTree('src/main/resources/assets/themelios/font'))
+    commandLine 'python', '-B', '-m', 'unittest', 'discover', '-s', 'tools/tests', '-p', 'test_client_settings_style.py'
+}
+tasks.named('check') { dependsOn tasks.named('verifyClientSettingsStyle') }
+
+tasks.withType(ProcessResources).configureEach {
+    filteringCharset = 'UTF-8'
+    inputs.property('version', project.version)
+    inputs.property('familyCompatibilityGeneration', familyCompatibilityGeneration)
+}
+
+tasks.named('processResources') {
+    inputs.property('textureDedupeEnabled', textureDedupeEnabled)
+    if (textureDedupeEnabled) {
+        dependsOn tasks.named('textureDedupePlan')
+        inputs.files(textureDedupeTool, textureDedupeConfig, textureDedupePlan)
+    }
+    doFirst {
+        // Remove the formerly shipped, unreferenced master on incremental runs too.
+        project.delete(new File(destinationDir, 'assets/themelios/logo.png'))
+        project.delete(fileTree(destinationDir) {
+            include 'assets/*/texture_aliases/**'
+            include 'assets/*/texture_blobs/**'
+        })
+    }
+    doLast {
+        if (!textureDedupeEnabled) {
+            return
+        }
+        def reportDir = textureDedupeReportDir.get().asFile
+        reportDir.mkdirs()
+        def applyReport = new File(reportDir, 'apply.json')
+        resourceExec.exec {
+            commandLine textureDedupePython,
+                    textureDedupeTool,
+                    'apply',
+                    '--config', textureDedupePlan.get().asFile,
+                    '--stage-root', destinationDir,
+                    '--report-out', applyReport
+        }.assertNormalExitValue()
+        resourceExec.exec {
+            commandLine textureDedupePython,
+                    textureDedupeTool,
+                    'validate',
+                    '--config', textureDedupePlan.get().asFile,
+                    '--stage-root', destinationDir,
+                    '--report-out', new File(reportDir, 'validate.json')
+        }.assertNormalExitValue()
+        def applied = new groovy.json.JsonSlurper().parse(applyReport)
+        if (applied.aliases_applied != project.nativeTextureAliasCount
+                || applied.group_count != project.nativeTextureBlobCount) {
+            throw new GradleException(
+                    "Native texture alias plan drifted: expected ${project.nativeTextureAliasCount} aliases/"
+                            + "${project.nativeTextureBlobCount} blobs, found ${applied.aliases_applied}/"
+                            + "${applied.group_count}"
+            )
+        }
+    }
+}
+
+tasks.register('validateTextureAliases', Exec) {
+    group = 'verification'
+    description = 'Revalidates generated native alias manifests and canonical blobs.'
+    dependsOn tasks.named('processResources')
+    onlyIf { textureDedupeEnabled }
+    inputs.files(textureDedupeTool, textureDedupePlan)
+    inputs.dir(layout.buildDirectory.dir('resources/main'))
+    outputs.file(textureDedupeReportDir.map { it.file('validate-explicit.json') })
+    doFirst {
+        commandLine textureDedupePython,
+                textureDedupeTool,
+                'validate',
+                '--config', textureDedupePlan.get().asFile,
+                '--stage-root', layout.buildDirectory.dir('resources/main').get().asFile,
+                '--report-out', textureDedupeReportDir.get()
+                        .file('validate-explicit.json').asFile
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('auditThemeliosIdMigration')
+    dependsOn tasks.named('testTextureDedupeTool')
+    if (textureDedupeEnabled) {
+        dependsOn tasks.named('validateTextureAliases')
+    }
+}
+
+tasks.withType(Jar).configureEach {
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    zip64 = true
+    from('LICENSE') {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}
+
+apply from: 'gradle/texture-dedupe-audit.gradle'
+apply from: 'gradle/language-validation.gradle'
+apply from: 'gradle/loot-validation.gradle'
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            groupId = project.group
+            artifactId = project.base.archivesName.get()
+            version = project.version
+        }
+    }
+}
+
+apply from: 'gradle/branding-validation.gradle'
