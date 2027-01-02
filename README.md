@@ -30,8 +30,8 @@ Use Java 21, NeoForge 21.1.269 and Forgified Fabric API
 0.116.15+2.3.6+1.21.1 for Minecraft 1.21.1. Themelios registers natively
 with NeoForge, including all 861 permanent aliases in both registries.
 The renderer and networking hooks use Forgified Fabric API. Connector is
-unnecessary. For optional viewers, use the NeoForge builds of REI, JEI
-or EMI. Sodium and Iris are optional.
+unnecessary. With Lithotheca installed, press L in Creative to browse blocks.
+Compatibility with REI, JEI, EMI, Sodium and Iris is optional.
 
 Version 1.7.0 introduced the 648 Tiled blocks from Themelios for Minecraft 1.20.1
 to this target. Search for `tile` or `grout` to find the 12 shapes in 27 stones,
